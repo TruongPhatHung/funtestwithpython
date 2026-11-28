@@ -1,0 +1,19 @@
+import axios from 'axios';
+import { BACKEND_URL } from '../config';
+
+const api = axios.create({
+  baseURL: `${BACKEND_URL}/api`,
+  timeout: 10000,
+});
+
+export const roomApi = {
+  createRoom: (payload) => api.post('/rooms/create', payload).then((r) => r.data),
+  joinRoom: (payload) => api.post('/rooms/join', payload).then((r) => r.data),
+  listRooms: () => api.get('/rooms/list').then((r) => r.data),
+};
+
+export const statsApi = {
+  getLeaderboard: () => api.get('/stats/leaderboard').then((r) => r.data),
+  getHistory: () => api.get('/stats/history').then((r) => r.data),
+  recordAiMatch: (payload) => api.post('/stats/ai-match', payload).then((r) => r.data),
+};

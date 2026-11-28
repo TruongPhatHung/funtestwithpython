@@ -17,6 +17,10 @@ public class MatchHistory {
     private String roomId;
     private String playerX;
     private String playerO;
+    private String playerY;
     private String winner;
+    private int moveCount;
+    private long durationSeconds;
+    private String mode;
     private LocalDateTime endTime;
 }
