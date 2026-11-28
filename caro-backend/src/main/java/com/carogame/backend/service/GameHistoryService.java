@@ -2,11 +2,15 @@ package com.carogame.backend.service;
 
 import com.carogame.backend.entity.MatchHistory;
 import com.carogame.backend.entity.Player;
+import com.carogame.backend.model.Room;
 import com.carogame.backend.repository.MatchHistoryRepository;
 import com.carogame.backend.repository.PlayerRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+
 import java.time.LocalDateTime;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 @Service
 public class GameHistoryService {
@@ -17,42 +21,101 @@ public class GameHistoryService {
     @Autowired
     private PlayerRepository playerRepo;
 
+    public void saveRoomResult(Room room, String winnerSymbol) {
+        long durationSeconds = room.getStartTimeEpochMs() > 0
+                ? Math.max(1, (System.currentTimeMillis() - room.getStartTimeEpochMs()) / 1000)
+                : 0;
+        String mode = room.getMaxPlayers() == 3 ? "3P" : "2P";
+
+        saveGameResult(
+                room.getRoomId(),
+                room.getPlayerX(),
+                room.getPlayerO(),
+                room.getPlayerY(),
+                winnerSymbol,
+                room.getMoveCount(),
+                durationSeconds,
+                mode
+        );
+    }
+
     public void saveGameResult(String roomId, String playerX, String playerO, String winnerSymbol) {
+        saveGameResult(roomId, playerX, playerO, null, winnerSymbol, 0, 0, "2P");
+    }
+
+    public void saveGameResult(
+            String roomId,
+            String playerX,
+            String playerO,
+            String playerY,
+            String winnerSymbol,
+            int moveCount,
+            long durationSeconds,
+            String mode
+    ) {
         boolean isDraw = "DRAW".equals(winnerSymbol);
+        boolean isCancelled = "CANCELLED".equals(winnerSymbol);
 
-        // 1. Xác định tên người thắng và thua (nếu hòa thì để chuỗi "DRAW" hoặc null)
-        String winnerName = isDraw ? "DRAW" : (winnerSymbol.equals("X") ? playerX : playerO);
-        String loserName = isDraw ? null : (winnerSymbol.equals("X") ? playerO : playerX);
+        String winnerName = winnerSymbol;
+        if (!isDraw && !isCancelled) {
+            if ("X".equals(winnerSymbol)) winnerName = playerX;
+            else if ("O".equals(winnerSymbol)) winnerName = playerO;
+            else if ("Y".equals(winnerSymbol)) winnerName = playerY;
+        }
 
-        // 2. Lưu vào bảng Lịch sử trận đấu
         MatchHistory history = new MatchHistory();
         history.setRoomId(roomId);
         history.setPlayerX(playerX);
         history.setPlayerO(playerO);
-        history.setWinner(winnerName); // Nếu hòa sẽ lưu chuỗi "DRAW" vào Database
+        history.setPlayerY(playerY);
+        history.setWinner(winnerName);
+        history.setMoveCount(moveCount);
+        history.setDurationSeconds(durationSeconds);
+        history.setMode(mode);
         history.setEndTime(LocalDateTime.now());
         matchRepo.save(history);
 
-        // KIỂM TRA HÒA: Nếu hòa thì dừng lại, không cộng điểm Thắng/Thua
-        if (isDraw) {
-            // (Tuỳ chọn: Nếu Entity Player của bạn có thêm trường "draws", bạn có thể cộng 1 điểm hòa cho cả X và O ở đây)
+        if (isCancelled || "AI".equals(mode)) {
             return;
         }
 
-        // 3. Cộng 1 điểm Thắng cho Winner (Nếu chưa có trong DB thì tạo mới)
-        if (winnerName != null) {
-            Player winner = playerRepo.findById(winnerName).orElse(new Player());
-            if (winner.getPlayerName() == null) winner.setPlayerName(winnerName);
-            winner.setWins(winner.getWins() + 1);
-            playerRepo.save(winner);
+        if (isDraw) {
+            String finalWinner = winnerName;
+            Stream.of(playerX, playerO, playerY)
+                    .filter(Objects::nonNull)
+                    .filter(name -> !name.isBlank())
+                    .distinct()
+                    .forEach(name -> updatePlayerStats(name, false, true, finalWinner));
+            return;
         }
 
-        // 4. Cộng 1 điểm Thua cho Loser (Nếu chưa có trong DB thì tạo mới)
-        if (loserName != null) { // Trường hợp phòng chưa có O mà X đã đánh thì bỏ qua
-            Player loser = playerRepo.findById(loserName).orElse(new Player());
-            if (loser.getPlayerName() == null) loser.setPlayerName(loserName);
-            loser.setLosses(loser.getLosses() + 1);
-            playerRepo.save(loser);
+        String finalWinnerName = winnerName;
+        Stream.of(playerX, playerO, playerY)
+                .filter(Objects::nonNull)
+                .filter(name -> !name.isBlank())
+                .distinct()
+                .forEach(name -> updatePlayerStats(name, name.equals(finalWinnerName), false, finalWinnerName));
+    }
+
+    private void updatePlayerStats(String playerName, boolean isWinner, boolean isDraw, String winnerName) {
+        Player player = playerRepo.findById(playerName).orElseGet(() -> {
+            Player p = new Player();
+            p.setPlayerName(playerName);
+            p.setElo(1000);
+            return p;
+        });
+
+        if (isDraw) {
+            player.setDraws(player.getDraws() + 1);
+            player.setElo(player.getElo() + 5);
+        } else if (isWinner) {
+            player.setWins(player.getWins() + 1);
+            player.setElo(player.getElo() + 25);
+        } else {
+            player.setLosses(player.getLosses() + 1);
+            player.setElo(Math.max(100, player.getElo() - 20));
         }
+
+        playerRepo.save(player);
     }
 }
