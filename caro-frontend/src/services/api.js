@@ -9,6 +9,8 @@ const api = axios.create({
 export const roomApi = {
   createRoom: (payload) => api.post('/rooms/create', payload).then((r) => r.data),
   joinRoom: (payload) => api.post('/rooms/join', payload).then((r) => r.data),
+  quickMatch: (payload) => api.post('/rooms/quick-match', payload).then((r) => r.data),
+  getRoom: (roomId) => api.get(`/rooms/${roomId}`).then((r) => r.data),
   listRooms: () => api.get('/rooms/list').then((r) => r.data),
 };
 

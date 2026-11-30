@@ -31,4 +31,25 @@ class RoomServiceTest {
         assertEquals("CANCELLED", afterLeave.getWinner());
         assertNull(roomService.getRoom(created.getRoomId()));
     }
+
+    @Test
+    void passwordProtectedRoomAndQuickMatch() {
+        Room locked = roomService.createRoom("Host1", 2, 15, false, 60, "secret");
+        assertTrue(locked.isHasPassword());
+
+        assertThrows(IllegalArgumentException.class, () ->
+                roomService.joinRoom(locked.getRoomId(), "Guest", false, "wrong"));
+
+        // QuickMatch must skip password-protected rooms and create/join an open one
+        Room matched1 = roomService.quickMatch("PlayerA");
+        assertNotEquals(locked.getRoomId(), matched1.getRoomId());
+
+        Room matched2 = roomService.quickMatch("PlayerB");
+        assertEquals(matched1.getRoomId(), matched2.getRoomId());
+        assertEquals("PlayerB", matched2.getPlayerO());
+
+        // Correct password joins locked room
+        Room joinedLocked = roomService.joinRoom(locked.getRoomId(), "Guest", false, "secret");
+        assertEquals("Guest", joinedLocked.getPlayerO());
+    }
 }

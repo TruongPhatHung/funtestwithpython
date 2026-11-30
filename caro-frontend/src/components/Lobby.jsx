@@ -19,6 +19,8 @@ import {
   Eye,
   Shield,
   Sparkles,
+  Lock,
+  Zap,
 } from 'lucide-react';
 import {
   BarChart,
@@ -40,6 +42,8 @@ function Lobby({ onRoomJoined, onStartAI }) {
 
   // PvP state
   const [roomId, setRoomId] = useState('');
+  const [roomPassword, setRoomPassword] = useState('');
+  const [joinPassword, setJoinPassword] = useState('');
   const [maxPlayers, setMaxPlayers] = useState(2);
   const [boardSize, setBoardSize] = useState(15);
   const [turnTimeSeconds, setTurnTimeSeconds] = useState(60);
@@ -107,6 +111,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
         boardSize,
         blockTwoEnds,
         turnTimeSeconds,
+        password: roomPassword.trim() || null,
       });
       onRoomJoined(room, clean);
     } catch (error) {
@@ -114,7 +119,18 @@ function Lobby({ onRoomJoined, onStartAI }) {
     }
   };
 
-  const handleJoinRoom = async (targetRoomId = roomId, spectator = false) => {
+  const handleQuickMatch = async () => {
+    const clean = playerName.trim();
+    if (!clean) return showToast('Vui lòng nhập tên của bạn!', 'warning');
+    try {
+      const room = await roomApi.quickMatch({ playerName: clean });
+      onRoomJoined(room, clean);
+    } catch (error) {
+      showToast(error.response?.data?.message || 'Không thể tìm trận nhanh!', 'error');
+    }
+  };
+
+  const handleJoinRoom = async (targetRoomId = roomId, spectator = false, pwd = joinPassword) => {
     const cleanName = playerName.trim();
     const cleanRoom = targetRoomId.trim().toUpperCase();
     if (!cleanName || !cleanRoom) {
@@ -125,6 +141,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
         roomId: cleanRoom,
         playerName: cleanName,
         spectator,
+        password: pwd || null,
       });
       onRoomJoined(room, cleanName);
     } catch (error) {
@@ -222,6 +239,14 @@ function Lobby({ onRoomJoined, onStartAI }) {
 
           {activeTab === 'pvp' ? (
             <div className="tab-panel">
+              <button onClick={handleQuickMatch} className="action-btn quick-btn">
+                <Zap size={18} /> Tìm Trận Nhanh (2P)
+              </button>
+
+              <div className="divider">
+                <span>HOẶC TẠO PHÒNG TÙY CHỈNH</span>
+              </div>
+
               <div className="room-settings">
                 <div className="select-wrapper">
                   <Users size={15} className="select-icon" />
@@ -272,6 +297,17 @@ function Lobby({ onRoomJoined, onStartAI }) {
                 </label>
               </div>
 
+              <div className="input-group">
+                <Lock size={17} className="input-icon" />
+                <input
+                  type="password"
+                  placeholder="Mật khẩu phòng (bỏ trống nếu công khai)"
+                  value={roomPassword}
+                  onChange={(e) => setRoomPassword(e.target.value)}
+                  maxLength={20}
+                />
+              </div>
+
               <button onClick={handleCreateRoom} className="action-btn create-btn">
                 <PlusCircle size={18} /> Tạo Phòng Mới
               </button>
@@ -291,11 +327,21 @@ function Lobby({ onRoomJoined, onStartAI }) {
                   />
                 </div>
                 <button
-                  onClick={() => handleJoinRoom(roomId, false)}
+                  onClick={() => handleJoinRoom(roomId, false, joinPassword)}
                   className="action-btn join-btn"
                 >
                   <LogIn size={17} /> Vào
                 </button>
+              </div>
+              <div className="input-group">
+                <Lock size={17} className="input-icon" />
+                <input
+                  type="password"
+                  placeholder="Mật khẩu (nếu phòng có khóa)"
+                  value={joinPassword}
+                  onChange={(e) => setJoinPassword(e.target.value)}
+                  maxLength={20}
+                />
               </div>
 
               {/* DANH SÁCH PHÒNG ĐANG MỞ */}
@@ -319,6 +365,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
                       <div key={r.roomId} className="open-room-item">
                         <div>
                           <div className="open-room-id">
+                            {r.hasPassword && <Lock size={13} className="text-draw" style={{ marginRight: 4 }} />}
                             <strong>{r.roomId}</strong> • {r.host}
                           </div>
                           <div className="open-room-meta">
@@ -330,7 +377,14 @@ function Lobby({ onRoomJoined, onStartAI }) {
                             <button
                               type="button"
                               className="mini-btn join-mini"
-                              onClick={() => handleJoinRoom(r.roomId, false)}
+                              onClick={() => {
+                                if (r.hasPassword) {
+                                  const pwd = window.prompt(`Nhập mật khẩu phòng ${r.roomId}:`);
+                                  if (pwd !== null) handleJoinRoom(r.roomId, false, pwd);
+                                } else {
+                                  handleJoinRoom(r.roomId, false, '');
+                                }
+                              }}
                             >
                               Vào
                             </button>

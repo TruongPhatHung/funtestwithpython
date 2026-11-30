@@ -1,6 +1,8 @@
 package com.carogame.backend.service;
 
 import com.carogame.backend.model.Room;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -11,13 +13,29 @@ import java.util.stream.Collectors;
 
 @Service
 public class RoomService {
+    private static final long STALE_ROOM_MS = 30 * 60 * 1000L; // 30 phút
+
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
 
+    @Autowired(required = false)
+    private RoomTimerService roomTimerService;
+
     public Room createRoom(String playerName, int maxPlayers, int boardSize) {
-        return createRoom(playerName, maxPlayers, boardSize, false, 60);
+        return createRoom(playerName, maxPlayers, boardSize, false, 60, null);
     }
 
     public Room createRoom(String playerName, int maxPlayers, int boardSize, boolean blockTwoEnds, int turnTimeSeconds) {
+        return createRoom(playerName, maxPlayers, boardSize, blockTwoEnds, turnTimeSeconds, null);
+    }
+
+    public Room createRoom(
+            String playerName,
+            int maxPlayers,
+            int boardSize,
+            boolean blockTwoEnds,
+            int turnTimeSeconds,
+            String password
+    ) {
         String cleanName = playerName == null ? "" : playerName.trim();
         if (cleanName.isEmpty()) {
             throw new IllegalArgumentException("Tên người chơi không được để trống!");
@@ -28,7 +46,7 @@ public class RoomService {
         int validTurnTime = Math.max(15, Math.min(180, turnTimeSeconds > 0 ? turnTimeSeconds : 60));
 
         String roomId = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
-        Room room = new Room(roomId, validMaxPlayers, validBoardSize, blockTwoEnds, validTurnTime);
+        Room room = new Room(roomId, validMaxPlayers, validBoardSize, blockTwoEnds, validTurnTime, password);
         room.setPlayerX(cleanName);
 
         rooms.put(roomId, room);
@@ -36,11 +54,15 @@ public class RoomService {
     }
 
     public Room joinRoom(String roomId, String playerName) {
-        return joinRoom(roomId, playerName, false);
+        return joinRoom(roomId, playerName, false, null);
     }
 
     public Room joinRoom(String roomId, String playerName, boolean asSpectator) {
-        if (roomId == null || playerName == null) {
+        return joinRoom(roomId, playerName, asSpectator, null);
+    }
+
+    public Room joinRoom(String roomId, String playerName, boolean asSpectator, String password) {
+        if (roomId == null || playerName == null || playerName.trim().isEmpty()) {
             throw new IllegalArgumentException("Thiếu mã phòng hoặc tên người chơi!");
         }
         String normalizedRoomId = roomId.trim().toUpperCase();
@@ -52,10 +74,19 @@ public class RoomService {
         }
 
         synchronized (room) {
+            room.touch();
+
             if (cleanName.equals(room.getPlayerX())
                     || cleanName.equals(room.getPlayerO())
                     || cleanName.equals(room.getPlayerY())) {
                 return room;
+            }
+
+            if (room.isHasPassword() && !asSpectator) {
+                String provided = password == null ? "" : password.trim();
+                if (!room.getPassword().equals(provided)) {
+                    throw new IllegalArgumentException("Mật khẩu phòng không chính xác!");
+                }
             }
 
             if (asSpectator) {
@@ -78,6 +109,33 @@ public class RoomService {
         }
     }
 
+    public Room quickMatch(String playerName) {
+        String cleanName = playerName == null ? "" : playerName.trim();
+        if (cleanName.isEmpty()) {
+            throw new IllegalArgumentException("Tên người chơi không được để trống!");
+        }
+
+        for (Room candidate : rooms.values()) {
+            synchronized (candidate) {
+                if (!candidate.isGameOver()
+                        && !candidate.isHasPassword()
+                        && candidate.getMaxPlayers() == 2
+                        && countActivePlayers(candidate) < 2
+                        && !cleanName.equals(candidate.getPlayerX())) {
+                    if (candidate.getPlayerX() == null) {
+                        candidate.setPlayerX(cleanName);
+                    } else if (candidate.getPlayerO() == null) {
+                        candidate.setPlayerO(cleanName);
+                    }
+                    candidate.touch();
+                    return candidate;
+                }
+            }
+        }
+
+        return createRoom(cleanName, 2, 15, false, 60, null);
+    }
+
     public Room getRoom(String roomId) {
         if (roomId == null) return null;
         return rooms.get(roomId.trim().toUpperCase());
@@ -96,6 +154,7 @@ public class RoomService {
                             "boardSize", r.getBoardSize(),
                             "blockTwoEnds", r.isBlockTwoEnds(),
                             "turnTimeSeconds", r.getTurnTimeSeconds(),
+                            "hasPassword", r.isHasPassword(),
                             "spectators", r.getSpectators().size(),
                             "status", activePlayers < r.getMaxPlayers() ? "WAITING" : "PLAYING"
                     );
@@ -133,6 +192,7 @@ public class RoomService {
             int activePlayers = countActivePlayers(room);
             if (activePlayers == 0) {
                 rooms.remove(normalizedRoomId);
+                if (roomTimerService != null) roomTimerService.cancelTimer(normalizedRoomId);
                 return null;
             }
 
@@ -140,10 +200,23 @@ public class RoomService {
                 room.setGameOver(true);
                 room.setWinner("CANCELLED");
                 rooms.remove(normalizedRoomId);
+                if (roomTimerService != null) roomTimerService.cancelTimer(normalizedRoomId);
             }
 
             return room;
         }
+    }
+
+    @Scheduled(fixedRate = 300_000)
+    public void cleanupStaleRooms() {
+        long cutoff = System.currentTimeMillis() - STALE_ROOM_MS;
+        rooms.entrySet().removeIf(entry -> {
+            if (entry.getValue().getLastActivityEpochMs() < cutoff) {
+                if (roomTimerService != null) roomTimerService.cancelTimer(entry.getKey());
+                return true;
+            }
+            return false;
+        });
     }
 
     public int countActivePlayers(Room room) {

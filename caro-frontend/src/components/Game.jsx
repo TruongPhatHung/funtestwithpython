@@ -22,6 +22,10 @@ import {
   Volume2,
   VolumeX,
   Layers,
+  ChevronLeft,
+  ChevronRight,
+  SkipBack,
+  SkipForward,
 } from 'lucide-react';
 import Board from './Board';
 import ChatBox from './ChatBox';
@@ -37,6 +41,7 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(false);
   const [toast, setToast] = useState(null);
+  const [replayStep, setReplayStep] = useState(null);
 
   const toastTimerRef = useRef(null);
   const prevPlayersRef = useRef(
@@ -82,7 +87,17 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
       client.subscribe(`/topic/room/${roomInfo.roomId}`, (message) => {
         const updated = JSON.parse(message.body);
         setRoom(updated);
-        setTimeLeft(updated.winner === 'CANCELLED' ? 0 : updated.turnTimeSeconds || 60);
+        if (!updated.winner) {
+          setReplayStep(null);
+        }
+        if (updated.winner === 'CANCELLED') {
+          setTimeLeft(0);
+        } else if (updated.turnDeadlineEpochMs > 0) {
+          const remaining = Math.max(0, Math.ceil((updated.turnDeadlineEpochMs - Date.now()) / 1000));
+          setTimeLeft(remaining);
+        } else {
+          setTimeLeft(updated.turnTimeSeconds || 60);
+        }
       });
 
       client.subscribe(`/topic/room/${roomInfo.roomId}/system`, (message) => {
@@ -224,6 +239,25 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
   const isCancelled = room.winner === 'CANCELLED';
   const isDraw = room.winner === 'DRAW';
   const timerPercent = Math.max(0, Math.min(100, (timeLeft / turnLimit) * 100));
+
+  const moveHistory = room.moveHistory || [];
+  const isReplaying = Boolean(room.winner) && replayStep !== null && moveHistory.length > 0;
+
+  let displayedBoard = room.board;
+  let displayedLastMove = room.lastMove;
+  if (isReplaying) {
+    displayedBoard = Array.from({ length: room.boardSize }, () => Array(room.boardSize).fill(null));
+    for (let i = 0; i < replayStep; i++) {
+      const m = moveHistory[i];
+      displayedBoard[m.row][m.col] = m.symbol;
+    }
+    if (replayStep > 0) {
+      const last = moveHistory[replayStep - 1];
+      displayedLastMove = [last.row, last.col];
+    } else {
+      displayedLastMove = null;
+    }
+  }
 
   const playerSlots = [
     { symbol: 'X', name: room.playerX },
@@ -419,11 +453,55 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
             )
           )}
 
+          {room.winner && moveHistory.length > 0 && (
+            <div className="replay-bar modern-card">
+              <span className="replay-label">
+                Xem lại ({replayStep === null ? moveHistory.length : replayStep}/{moveHistory.length} nước)
+              </span>
+              <div className="replay-buttons">
+                <button
+                  className="modern-btn ghost-btn"
+                  onClick={() => setReplayStep(0)}
+                  title="Về đầu trận"
+                >
+                  <SkipBack size={15} />
+                </button>
+                <button
+                  className="modern-btn ghost-btn"
+                  onClick={() =>
+                    setReplayStep((s) => Math.max(0, (s === null ? moveHistory.length : s) - 1))
+                  }
+                  title="Nước trước"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  className="modern-btn ghost-btn"
+                  onClick={() =>
+                    setReplayStep((s) =>
+                      Math.min(moveHistory.length, (s === null ? moveHistory.length : s) + 1)
+                    )
+                  }
+                  title="Nước sau"
+                >
+                  <ChevronRight size={15} />
+                </button>
+                <button
+                  className="modern-btn ghost-btn"
+                  onClick={() => setReplayStep(null)}
+                  title="Về cuối trận"
+                >
+                  <SkipForward size={15} />
+                </button>
+              </div>
+            </div>
+          )}
+
           <Board
-            board={room.board}
+            board={displayedBoard}
             onSquareClick={handleSquareClick}
-            winningLine={room.winningLine}
-            lastMove={room.lastMove}
+            winningLine={isReplaying && replayStep < moveHistory.length ? null : room.winningLine}
+            lastMove={displayedLastMove}
             hoverSymbol={!isSpectator && isMyTurn && !room.winner ? mySymbol : ''}
             disabled={isSpectator || Boolean(room.winner) || !isMyTurn || activePlayersCount < room.maxPlayers}
           />

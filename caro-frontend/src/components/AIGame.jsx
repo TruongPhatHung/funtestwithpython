@@ -13,6 +13,10 @@ import {
   VolumeX,
   Clock,
   Layers,
+  ChevronLeft,
+  ChevronRight,
+  SkipBack,
+  SkipForward,
 } from 'lucide-react';
 import Board from './Board';
 import { checkWinLocal, isBoardFullLocal, getAIMove } from '../ai/caroAI';
@@ -40,6 +44,7 @@ export default function AIGame({ config, playerName, onLeave }) {
   const [moveHistory, setMoveHistory] = useState([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [replayStep, setReplayStep] = useState(null);
   const savedRef = useRef(false);
 
   const aiThinking = !winner && currentTurn === aiSymbol;
@@ -152,7 +157,22 @@ export default function AIGame({ config, playerName, onLeave }) {
     setLastMove(null);
     setMoveHistory([]);
     setElapsedSeconds(0);
+    setReplayStep(null);
   };
+
+  const isReplaying = Boolean(winner) && replayStep !== null && moveHistory.length > 0;
+  let displayedBoard = board;
+  let displayedLastMove = lastMove;
+  if (isReplaying) {
+    displayedBoard = createEmptyBoard();
+    for (let i = 0; i < replayStep; i++) {
+      const m = moveHistory[i];
+      displayedBoard[m.row][m.col] = m.symbol;
+    }
+    displayedLastMove = replayStep > 0
+      ? [moveHistory[replayStep - 1].row, moveHistory[replayStep - 1].col]
+      : null;
+  }
 
   const formatTime = (sec) => {
     const m = Math.floor(sec / 60);
@@ -217,11 +237,41 @@ export default function AIGame({ config, playerName, onLeave }) {
             </div>
           )}
 
+          {winner && moveHistory.length > 0 && (
+            <div className="replay-bar modern-card">
+              <span className="replay-label">
+                Xem lại ({replayStep === null ? moveHistory.length : replayStep}/{moveHistory.length} nước)
+              </span>
+              <div className="replay-buttons">
+                <button className="modern-btn ghost-btn" onClick={() => setReplayStep(0)} title="Về đầu trận">
+                  <SkipBack size={15} />
+                </button>
+                <button
+                  className="modern-btn ghost-btn"
+                  onClick={() => setReplayStep((s) => Math.max(0, (s === null ? moveHistory.length : s) - 1))}
+                  title="Nước trước"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  className="modern-btn ghost-btn"
+                  onClick={() => setReplayStep((s) => Math.min(moveHistory.length, (s === null ? moveHistory.length : s) + 1))}
+                  title="Nước sau"
+                >
+                  <ChevronRight size={15} />
+                </button>
+                <button className="modern-btn ghost-btn" onClick={() => setReplayStep(null)} title="Về cuối trận">
+                  <SkipForward size={15} />
+                </button>
+              </div>
+            </div>
+          )}
+
           <Board
-            board={board}
+            board={displayedBoard}
             onSquareClick={handleSquareClick}
-            winningLine={winningLine}
-            lastMove={lastMove}
+            winningLine={isReplaying && replayStep < moveHistory.length ? null : winningLine}
+            lastMove={displayedLastMove}
             hoverSymbol={currentTurn === playerSymbol && !winner ? playerSymbol : ''}
             disabled={Boolean(winner) || aiThinking || currentTurn !== playerSymbol}
           />

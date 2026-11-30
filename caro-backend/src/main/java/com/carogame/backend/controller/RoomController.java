@@ -30,7 +30,8 @@ public class RoomController {
                     request.getMaxPlayers(),
                     request.getBoardSize(),
                     request.isBlockTwoEnds(),
-                    request.getTurnTimeSeconds()
+                    request.getTurnTimeSeconds(),
+                    request.getPassword()
             );
             return ResponseEntity.ok(room);
         } catch (IllegalArgumentException e) {
@@ -43,14 +44,36 @@ public class RoomController {
         try {
             String roomId = payload.get("roomId") != null ? payload.get("roomId").toString() : null;
             String playerName = payload.get("playerName") != null ? payload.get("playerName").toString() : null;
+            String password = payload.get("password") != null ? payload.get("password").toString() : null;
             boolean asSpectator = Boolean.TRUE.equals(payload.get("spectator"));
 
-            Room room = roomService.joinRoom(roomId, playerName, asSpectator);
+            Room room = roomService.joinRoom(roomId, playerName, asSpectator, password);
             messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
             return ResponseEntity.ok(room);
         } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
+    }
+
+    @PostMapping("/quick-match")
+    public ResponseEntity<?> quickMatch(@RequestBody Map<String, String> payload) {
+        try {
+            String playerName = payload.get("playerName");
+            Room room = roomService.quickMatch(playerName);
+            messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
+            return ResponseEntity.ok(room);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/{roomId}")
+    public ResponseEntity<?> getRoom(@PathVariable String roomId) {
+        Room room = roomService.getRoom(roomId);
+        if (room == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(room);
     }
 
     @GetMapping("/list")
