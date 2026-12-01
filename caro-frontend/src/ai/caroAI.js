@@ -63,7 +63,7 @@ function getCandidateMoves(board, radius = 2) {
             const nr = r + dr;
             const nc = c + dc;
             if (nr >= 0 && nr < size && nc >= 0 && nc < size && board[nr][nc] === null) {
-              const key = `${nr},${nc}`;
+              const key = (nr << 6) | nc;
               if (!visited.has(key)) {
                 visited.add(key);
                 candidates.push([nr, nc]);
@@ -83,9 +83,16 @@ function getCandidateMoves(board, radius = 2) {
   return candidates;
 }
 
-function evaluatePoint(board, row, col, symbol, blockTwoEnds) {
+/**
+ * Phân tích mẫu hình tại (row, col) cho quân symbol:
+ * Nhận diện Live-4, Dead-4, Live-3, Fork (Double-3 / Four-Three)
+ */
+function analyzePoint(board, row, col, symbol, blockTwoEnds) {
   const size = board.length;
-  let total = 0;
+  let score = 0;
+  let liveThrees = 0;
+  let deadFours = 0;
+  let liveFours = 0;
 
   for (const [dr, dc] of DIRECTIONS) {
     let count = 1;
@@ -121,46 +128,95 @@ function evaluatePoint(board, row, col, symbol, blockTwoEnds) {
 
     if (count >= 5) {
       if (blockTwoEnds && count === 5 && openEnds === 0) {
-        total += 10;
+        score += 15;
       } else {
-        total += 100000;
+        score += 500000;
       }
     } else if (count === 4) {
-      total += openEnds === 2 ? 15000 : openEnds === 1 ? 2500 : 0;
+      if (openEnds === 2) {
+        liveFours++;
+        score += 90000;
+      } else if (openEnds === 1) {
+        deadFours++;
+        score += 8500;
+      }
     } else if (count === 3) {
-      total += openEnds === 2 ? 2000 : openEnds === 1 ? 200 : 0;
+      if (openEnds === 2) {
+        liveThrees++;
+        score += 6500;
+      } else if (openEnds === 1) {
+        score += 450;
+      }
     } else if (count === 2) {
-      total += openEnds === 2 ? 150 : openEnds === 1 ? 30 : 0;
+      score += openEnds === 2 ? 260 : openEnds === 1 ? 45 : 0;
     } else {
-      total += openEnds === 2 ? 12 : 2;
+      score += openEnds === 2 ? 18 : 3;
     }
   }
 
-  return total;
+  // Phát hiện thế cờ đôi (Fork): 4-3 hoặc đôi 3 mở
+  if (liveFours > 0 || (deadFours >= 1 && liveThrees >= 1) || deadFours >= 2) {
+    score += 75000;
+  } else if (liveThrees >= 2) {
+    score += 40000;
+  }
+
+  return score;
 }
 
 function evaluateBoard(board, aiSymbol, humanSymbol, blockTwoEnds) {
   let score = 0;
   const candidates = getCandidateMoves(board, 1);
   for (const [r, c] of candidates) {
-    score += evaluatePoint(board, r, c, aiSymbol, blockTwoEnds) * 0.4;
-    score -= evaluatePoint(board, r, c, humanSymbol, blockTwoEnds) * 0.45;
+    score += analyzePoint(board, r, c, aiSymbol, blockTwoEnds) * 0.42;
+    score -= analyzePoint(board, r, c, humanSymbol, blockTwoEnds) * 0.48;
   }
   return score;
 }
 
 function scoreMove(board, r, c, aiSymbol, humanSymbol, blockTwoEnds) {
-  const attack = evaluatePoint(board, r, c, aiSymbol, blockTwoEnds);
-  const defense = evaluatePoint(board, r, c, humanSymbol, blockTwoEnds);
-  return attack * 1.15 + defense;
+  const attack = analyzePoint(board, r, c, aiSymbol, blockTwoEnds);
+  const defense = analyzePoint(board, r, c, humanSymbol, blockTwoEnds);
+  return attack * 1.12 + defense;
 }
 
-function minimax(board, depth, alpha, beta, isMaximizing, aiSymbol, humanSymbol, blockTwoEnds, lastR, lastC, lastSym) {
-  if (lastR !== -1 && checkWinLocal(board, lastR, lastC, lastSym, blockTwoEnds)) {
-    return lastSym === aiSymbol ? 1000000 + depth * 100 : -1000000 - depth * 100;
+function boardKey(board, isMax) {
+  let key = isMax ? '1:' : '0:';
+  for (let r = 0; r < board.length; r++) {
+    for (let c = 0; c < board[r].length; c++) {
+      if (board[r][c] !== null) {
+        key += `${r},${c}${board[r][c]};`;
+      }
+    }
   }
-  if (depth === 0) {
+  return key;
+}
+
+function minimax(
+  board,
+  depth,
+  alpha,
+  beta,
+  isMaximizing,
+  aiSymbol,
+  humanSymbol,
+  blockTwoEnds,
+  lastR,
+  lastC,
+  lastSym,
+  transposition,
+  deadlineMs
+) {
+  if (lastR !== -1 && checkWinLocal(board, lastR, lastC, lastSym, blockTwoEnds)) {
+    return lastSym === aiSymbol ? 2000000 + depth * 500 : -2000000 - depth * 500;
+  }
+  if (depth === 0 || Date.now() > deadlineMs) {
     return evaluateBoard(board, aiSymbol, humanSymbol, blockTwoEnds);
+  }
+
+  const key = boardKey(board, isMaximizing) + depth;
+  if (transposition.has(key)) {
+    return transposition.get(key);
   }
 
   const candidates = getCandidateMoves(board, 2);
@@ -175,48 +231,81 @@ function minimax(board, depth, alpha, beta, isMaximizing, aiSymbol, humanSymbol,
     .sort((a, b) => b.s - a.s)
     .slice(0, 10);
 
+  let result;
   if (isMaximizing) {
     let maxEval = -Infinity;
     for (const { r, c } of ranked) {
       board[r][c] = aiSymbol;
-      const ev = minimax(board, depth - 1, alpha, beta, false, aiSymbol, humanSymbol, blockTwoEnds, r, c, aiSymbol);
+      const ev = minimax(
+        board,
+        depth - 1,
+        alpha,
+        beta,
+        false,
+        aiSymbol,
+        humanSymbol,
+        blockTwoEnds,
+        r,
+        c,
+        aiSymbol,
+        transposition,
+        deadlineMs
+      );
       board[r][c] = null;
       if (ev > maxEval) maxEval = ev;
       if (ev > alpha) alpha = ev;
       if (beta <= alpha) break;
     }
-    return maxEval;
+    result = maxEval;
   } else {
     let minEval = Infinity;
     for (const { r, c } of ranked) {
       board[r][c] = humanSymbol;
-      const ev = minimax(board, depth - 1, alpha, beta, true, aiSymbol, humanSymbol, blockTwoEnds, r, c, humanSymbol);
+      const ev = minimax(
+        board,
+        depth - 1,
+        alpha,
+        beta,
+        true,
+        aiSymbol,
+        humanSymbol,
+        blockTwoEnds,
+        r,
+        c,
+        humanSymbol,
+        transposition,
+        deadlineMs
+      );
       board[r][c] = null;
       if (ev < minEval) minEval = ev;
       if (ev < beta) beta = ev;
       if (beta <= alpha) break;
     }
-    return minEval;
+    result = minEval;
   }
+
+  transposition.set(key, result);
+  return result;
 }
 
 export function getAIMove(board, aiSymbol, humanSymbol, difficulty = 'hard', blockTwoEnds = false) {
   const candidates = getCandidateMoves(board, difficulty === 'easy' ? 1 : 2);
   if (candidates.length === 0) return null;
 
-  // Dễ: chọn ngẫu nhiên trong vùng lân cận
   if (difficulty === 'easy') {
     const idx = Math.floor(Math.random() * candidates.length);
     return candidates[idx];
   }
 
-  // Kiểm tra thắng ngay hoặc chặn 4 ngay lập tức
+  // 1. Thắng ngay lập tức
   for (const [r, c] of candidates) {
     board[r][c] = aiSymbol;
     const win = checkWinLocal(board, r, c, aiSymbol, blockTwoEnds);
     board[r][c] = null;
     if (win) return [r, c];
   }
+
+  // 2. Chặn thắng ngay lập tức của đối thủ
   for (const [r, c] of candidates) {
     board[r][c] = humanSymbol;
     const lose = checkWinLocal(board, r, c, humanSymbol, blockTwoEnds);
@@ -232,24 +321,40 @@ export function getAIMove(board, aiSymbol, humanSymbol, difficulty = 'hard', blo
     }))
     .sort((a, b) => b.s - a.s);
 
-  // Trung bình: chọn nước có điểm heuristic cao nhất
   if (difficulty === 'medium') {
     return [ranked[0].r, ranked[0].c];
   }
 
-  // Khó: Minimax + Alpha-Beta Pruning (depth 3 trên top 10 ứng viên)
+  // 3. Khó: Minimax + Alpha-Beta + Transposition Table với ngân sách thời gian 320ms
   const topMoves = ranked.slice(0, 10);
+  const transposition = new Map();
+  const deadlineMs = Date.now() + 320;
   let bestMove = [topMoves[0].r, topMoves[0].c];
   let bestVal = -Infinity;
 
   for (const { r, c } of topMoves) {
     board[r][c] = aiSymbol;
-    const val = minimax(board, 2, -Infinity, Infinity, false, aiSymbol, humanSymbol, blockTwoEnds, r, c, aiSymbol);
+    const val = minimax(
+      board,
+      3,
+      -Infinity,
+      Infinity,
+      false,
+      aiSymbol,
+      humanSymbol,
+      blockTwoEnds,
+      r,
+      c,
+      aiSymbol,
+      transposition,
+      deadlineMs
+    );
     board[r][c] = null;
     if (val > bestVal) {
       bestVal = val;
       bestMove = [r, c];
     }
+    if (Date.now() > deadlineMs) break;
   }
 
   return bestMove;

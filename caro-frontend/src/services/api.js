@@ -17,5 +17,6 @@ export const roomApi = {
 export const statsApi = {
   getLeaderboard: () => api.get('/stats/leaderboard').then((r) => r.data),
   getHistory: () => api.get('/stats/history').then((r) => r.data),
+  getSummary: () => api.get('/stats/summary').then((r) => r.data),
   recordAiMatch: (payload) => api.post('/stats/ai-match', payload).then((r) => r.data),
 };

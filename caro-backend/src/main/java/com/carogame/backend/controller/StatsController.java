@@ -42,6 +42,27 @@ public class StatsController {
         ).getContent();
     }
 
+    @GetMapping("/summary")
+    public Map<String, Object> getSummary() {
+        List<Player> players = playerRepo.findAll(Sort.by(Sort.Order.desc("elo")));
+        long totalMatches = matchRepo.count();
+        long totalPlayers = players.size();
+        int topElo = players.isEmpty() ? 1000 : players.get(0).getElo();
+        String topPlayer = players.isEmpty() ? "-" : players.get(0).getPlayerName();
+
+        int totalWins = players.stream().mapToInt(Player::getWins).sum();
+        int totalGames = players.stream().mapToInt(p -> p.getWins() + p.getDraws() + p.getLosses()).sum();
+        int avgWinRate = totalGames > 0 ? Math.round((totalWins * 100f) / totalGames) : 0;
+
+        return Map.of(
+                "totalMatches", totalMatches,
+                "totalPlayers", totalPlayers,
+                "topElo", topElo,
+                "topPlayer", topPlayer,
+                "avgWinRate", avgWinRate
+        );
+    }
+
     @PostMapping("/ai-match")
     public ResponseEntity<?> recordAiMatch(@RequestBody Map<String, Object> payload) {
         String playerName = payload.getOrDefault("playerName", "Player").toString();

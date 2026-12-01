@@ -21,10 +21,17 @@ import {
   Sparkles,
   Lock,
   Zap,
+  Crown,
+  Medal,
+  Award,
+  TrendingUp,
+  Activity,
 } from 'lucide-react';
 import {
   BarChart,
   Bar,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   Tooltip,
@@ -33,12 +40,53 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { roomApi, statsApi } from '../services/api';
+import './Lobby.css';
+
+function CustomChartTooltip({ active, payload, label }) {
+  if (!active || !payload || payload.length === 0) return null;
+  return (
+    <div className="custom-tooltip">
+      <div className="tooltip-title">{label}</div>
+      {payload.map((entry) => (
+        <div key={entry.dataKey} className="tooltip-row">
+          <span>{entry.name}</span>
+          <strong>
+            {entry.value}
+            {entry.dataKey === 'winRate' ? '%' : ''}
+          </strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function getTierInfo(elo = 1000) {
+  if (elo >= 1300) return { label: 'Grandmaster', cls: 'tier-gm' };
+  if (elo >= 1150) return { label: 'Master', cls: 'tier-master' };
+  if (elo >= 1050) return { label: 'Diamond', cls: 'tier-diamond' };
+  return { label: 'Challenger', cls: 'tier-challenger' };
+}
+
+function RankIcon({ rank }) {
+  if (rank === 1) return <Crown size={13} />;
+  if (rank === 2) return <Medal size={13} />;
+  if (rank === 3) return <Award size={13} />;
+  return null;
+}
+
+function formatDuration(sec) {
+  if (!sec || sec <= 0) return '--';
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m}p${s}s` : `${s}s`;
+}
 
 function Lobby({ onRoomJoined, onStartAI }) {
   const [playerName, setPlayerName] = useState(
     () => localStorage.getItem('caro_player_name') || ''
   );
-  const [activeTab, setActiveTab] = useState('pvp'); // 'pvp' | 'ai'
+  const [activeTab, setActiveTab] = useState('pvp');
+  const [chartTab, setChartTab] = useState('wdl'); // 'wdl' | 'winrate'
 
   // PvP state
   const [roomId, setRoomId] = useState('');
@@ -59,6 +107,13 @@ function Lobby({ onRoomJoined, onStartAI }) {
   // Stats state
   const [leaderboard, setLeaderboard] = useState([]);
   const [history, setHistory] = useState([]);
+  const [summary, setSummary] = useState({
+    totalMatches: 0,
+    totalPlayers: 0,
+    topElo: 1000,
+    topPlayer: '-',
+    avgWinRate: 0,
+  });
   const [toast, setToast] = useState(null);
 
   const showToast = (message, type = 'warning') => {
@@ -81,14 +136,16 @@ function Lobby({ onRoomJoined, onStartAI }) {
 
   const fetchLobbyData = useCallback(async () => {
     try {
-      const [lb, hist, rooms] = await Promise.all([
+      const [lb, hist, rooms, sum] = await Promise.all([
         statsApi.getLeaderboard(),
         statsApi.getHistory(),
         roomApi.listRooms(),
+        statsApi.getSummary(),
       ]);
       setLeaderboard(lb);
       setHistory(hist);
       setOpenRooms(rooms);
+      setSummary(sum);
     } catch {
       // Backend có thể chưa chạy nếu người dùng chỉ chơi AI
     }
@@ -165,18 +222,20 @@ function Lobby({ onRoomJoined, onStartAI }) {
     );
   };
 
-  const chartData = leaderboard.slice(0, 5).map((p) => ({
+  const calcWinRateNum = (p) => {
+    const total = (p.wins || 0) + (p.draws || 0) + (p.losses || 0);
+    if (total === 0) return 0;
+    return Math.round(((p.wins || 0) / total) * 100);
+  };
+
+  const chartData = leaderboard.slice(0, 6).map((p) => ({
     name: p.playerName,
     Thắng: p.wins || 0,
     Hòa: p.draws || 0,
     Thua: p.losses || 0,
+    winRate: calcWinRateNum(p),
+    elo: p.elo ?? 1000,
   }));
-
-  const calcWinRate = (p) => {
-    const total = (p.wins || 0) + (p.draws || 0) + (p.losses || 0);
-    if (total === 0) return '0%';
-    return `${Math.round(((p.wins || 0) / total) * 100)}%`;
-  };
 
   return (
     <div className="lobby-page">
@@ -344,7 +403,6 @@ function Lobby({ onRoomJoined, onStartAI }) {
                 />
               </div>
 
-              {/* DANH SÁCH PHÒNG ĐANG MỞ */}
               <div className="open-rooms-box">
                 <div className="open-rooms-header">
                   <span>Phòng đang hoạt động ({openRooms.length})</span>
@@ -365,7 +423,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
                       <div key={r.roomId} className="open-room-item">
                         <div>
                           <div className="open-room-id">
-                            {r.hasPassword && <Lock size={13} className="text-draw" style={{ marginRight: 4 }} />}
+                            {r.hasPassword && <Lock size={13} className="text-draw" />}
                             <strong>{r.roomId}</strong> • {r.host}
                           </div>
                           <div className="open-room-meta">
@@ -392,7 +450,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
                             <button
                               type="button"
                               className="mini-btn watch-mini"
-                              onClick={() => handleJoinRoom(r.roomId, true)}
+                              onClick={() => handleJoinRoom(r.roomId, true, '')}
                               title="Vào xem trận đấu"
                             >
                               <Eye size={13} /> Xem
@@ -466,49 +524,136 @@ function Lobby({ onRoomJoined, onStartAI }) {
           )}
         </div>
 
-        {/* CỘT PHẢI: THỐNG KÊ, BẢNG XẾP HẠNG & LỊCH SỬ */}
+        {/* CỘT PHẢI: KPI STRIP, BIỂU ĐỒ NÂNG CẤP & BẢNG XẾP HẠNG */}
         <div className="lobby-stats">
+          <div className="kpi-grid">
+            <div className="kpi-card">
+              <div className="kpi-icon kpi-cyan">
+                <Activity size={18} />
+              </div>
+              <div>
+                <div className="kpi-label">Tổng trận đấu</div>
+                <div className="kpi-value">{summary.totalMatches}</div>
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-icon kpi-purple">
+                <Users size={18} />
+              </div>
+              <div>
+                <div className="kpi-label">Cao thủ xếp hạng</div>
+                <div className="kpi-value">{summary.totalPlayers}</div>
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-icon kpi-gold">
+                <Crown size={18} />
+              </div>
+              <div>
+                <div className="kpi-label">Elo đỉnh cao</div>
+                <div className="kpi-value">{summary.topElo}</div>
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-icon kpi-green">
+                <TrendingUp size={18} />
+              </div>
+              <div>
+                <div className="kpi-label">Tỉ lệ thắng TB</div>
+                <div className="kpi-value">{summary.avgWinRate}%</div>
+              </div>
+            </div>
+          </div>
+
           <div className="stats-section modern-card">
-            <h3>
-              <BarChart3 size={20} className="text-win" /> Thống Kê Top 5 Cao Thủ
-            </h3>
-            <div className="chart-container" style={{ width: '100%', height: 220, marginTop: '10px' }}>
+            <div className="section-header-row">
+              <h3>
+                <BarChart3 size={20} className="text-primary" /> Phân Tích Hiệu Suất Cao Thủ
+              </h3>
+              <div className="chart-tabs">
+                <button
+                  type="button"
+                  className={`chart-tab-btn ${chartTab === 'wdl' ? 'active' : ''}`}
+                  onClick={() => setChartTab('wdl')}
+                >
+                  Thắng / Hòa / Thua
+                </button>
+                <button
+                  type="button"
+                  className={`chart-tab-btn ${chartTab === 'winrate' ? 'active' : ''}`}
+                  onClick={() => setChartTab('winrate')}
+                >
+                  Tỉ lệ thắng (%)
+                </button>
+              </div>
+            </div>
+
+            <div className="chart-box">
               <ResponsiveContainer>
-                <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" vertical={false} />
-                  <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
-                  <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
-                  <Tooltip
-                    cursor={{ fill: 'rgba(255,255,255,0.04)' }}
-                    contentStyle={{
-                      backgroundColor: '#0f172a',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      borderRadius: '10px',
-                      color: '#fff',
-                    }}
-                  />
-                  <Legend />
-                  <Bar dataKey="Thắng" fill="#2ed573" radius={[4, 4, 0, 0]} barSize={20} />
-                  <Bar dataKey="Hòa" fill="#ffa502" radius={[4, 4, 0, 0]} barSize={20} />
-                  <Bar dataKey="Thua" fill="#ff4757" radius={[4, 4, 0, 0]} barSize={20} />
-                </BarChart>
+                {chartTab === 'wdl' ? (
+                  <BarChart data={chartData}>
+                    <defs>
+                      <linearGradient id="gradWin" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#2ed573" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#059669" stopOpacity={0.65} />
+                      </linearGradient>
+                      <linearGradient id="gradDraw" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#fbbf24" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#d97706" stopOpacity={0.65} />
+                      </linearGradient>
+                      <linearGradient id="gradLoss" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#ff4757" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#be123c" stopOpacity={0.65} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
+                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
+                    <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} tickLine={false} axisLine={false} />
+                    <Tooltip content={<CustomChartTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+                    <Legend />
+                    <Bar dataKey="Thắng" fill="url(#gradWin)" radius={[5, 5, 0, 0]} barSize={18} />
+                    <Bar dataKey="Hòa" fill="url(#gradDraw)" radius={[5, 5, 0, 0]} barSize={18} />
+                    <Bar dataKey="Thua" fill="url(#gradLoss)" radius={[5, 5, 0, 0]} barSize={18} />
+                  </BarChart>
+                ) : (
+                  <AreaChart data={chartData}>
+                    <defs>
+                      <linearGradient id="gradRate" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#00e5ff" stopOpacity={0.45} />
+                        <stop offset="95%" stopColor="#00e5ff" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
+                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
+                    <YAxis stroke="#94a3b8" fontSize={12} domain={[0, 100]} tickLine={false} axisLine={false} />
+                    <Tooltip content={<CustomChartTooltip />} />
+                    <Area
+                      type="monotone"
+                      dataKey="winRate"
+                      name="Tỉ lệ thắng"
+                      stroke="#00e5ff"
+                      strokeWidth={2.5}
+                      fill="url(#gradRate)"
+                    />
+                  </AreaChart>
+                )}
               </ResponsiveContainer>
             </div>
           </div>
 
           <div className="stats-row">
-            <div className="stats-section modern-card half-width">
+            <div className="stats-section modern-card">
               <h3>
-                <Trophy size={20} className="text-win" /> Bảng Xếp Hạng Elo
+                <Trophy size={19} className="text-win" /> Bảng Xếp Hạng Elo
               </h3>
               <div className="table-scroll">
                 <table className="stats-table">
                   <thead>
                     <tr>
-                      <th>Top</th>
+                      <th>Hạng</th>
                       <th>Người chơi</th>
                       <th>Elo</th>
-                      <th>Tỉ lệ</th>
+                      <th>Tỉ lệ thắng</th>
                       <th>W/D/L</th>
                     </tr>
                   </thead>
@@ -520,37 +665,52 @@ function Lobby({ onRoomJoined, onStartAI }) {
                         </td>
                       </tr>
                     ) : (
-                      leaderboard.slice(0, 8).map((player, index) => (
-                        <tr key={player.playerName}>
-                          <td>
-                            <span className={`rank-badge rank-${index + 1}`}>#{index + 1}</span>
-                          </td>
-                          <td className="fw-bold">{player.playerName}</td>
-                          <td className="elo-cell">{player.elo ?? 1000}</td>
-                          <td>{calcWinRate(player)}</td>
-                          <td>
-                            <span className="text-win">{player.wins || 0}</span>/
-                            <span className="text-draw">{player.draws || 0}</span>/
-                            <span className="text-lose">{player.losses || 0}</span>
-                          </td>
-                        </tr>
-                      ))
+                      leaderboard.slice(0, 8).map((player, index) => {
+                        const rank = index + 1;
+                        const tier = getTierInfo(player.elo ?? 1000);
+                        const winRate = calcWinRateNum(player);
+                        return (
+                          <tr key={player.playerName}>
+                            <td>
+                              <span className={`rank-badge rank-${rank}`}>
+                                <RankIcon rank={rank} /> #{rank}
+                              </span>
+                            </td>
+                            <td className="fw-bold">
+                              {player.playerName}
+                              <span className={`tier-tag ${tier.cls}`}>{tier.label}</span>
+                            </td>
+                            <td className="elo-cell">{player.elo ?? 1000}</td>
+                            <td>
+                              <div className="winrate-cell">
+                                <progress className="winrate-progress" value={winRate} max="100" />
+                                <span>{winRate}%</span>
+                              </div>
+                            </td>
+                            <td>
+                              <span className="text-win">{player.wins || 0}</span>/
+                              <span className="text-draw">{player.draws || 0}</span>/
+                              <span className="text-lose">{player.losses || 0}</span>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
               </div>
             </div>
 
-            <div className="stats-section modern-card half-width">
+            <div className="stats-section modern-card">
               <h3>
-                <Clock size={20} className="text-primary" /> Lịch Sử Trận Đấu
+                <Clock size={19} className="text-primary" /> Lịch Sử Trận Đấu
               </h3>
               <div className="table-scroll">
                 <table className="stats-table">
                   <thead>
                     <tr>
                       <th>Chế độ</th>
-                      <th>Cặp đấu</th>
+                      <th>Trận đấu</th>
                       <th>Kết quả</th>
                     </tr>
                   </thead>
@@ -568,8 +728,13 @@ function Lobby({ onRoomJoined, onStartAI }) {
                             <span className="mode-pill">{match.mode || '2P'}</span>
                           </td>
                           <td>
-                            {match.playerX} vs {match.playerO}
-                            {match.playerY ? ` vs ${match.playerY}` : ''}
+                            <div>
+                              {match.playerX} vs {match.playerO}
+                              {match.playerY ? ` vs ${match.playerY}` : ''}
+                            </div>
+                            <div className="history-meta">
+                              {match.moveCount || 0} nước • {formatDuration(match.durationSeconds)}
+                            </div>
                           </td>
                           <td>
                             <span

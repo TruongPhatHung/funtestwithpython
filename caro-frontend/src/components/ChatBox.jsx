@@ -1,7 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { Send, MessageSquare } from 'lucide-react';
+import './ChatBox.css';
 
-const QUICK_EMOJIS = ['👋', '🔥', '👏', '😂', '🤝', '😮'];
+const QUICK_PHRASES = [
+  'Chào bạn!',
+  'Nước đi hay!',
+  'Chúc may mắn!',
+  'Cảm ơn!',
+  'Hòa nhé?',
+  'GGWP!',
+];
 
 export default function ChatBox({ messages, onSendMessage, currentPlayer }) {
   const [text, setText] = useState('');
@@ -51,16 +59,15 @@ export default function ChatBox({ messages, onSendMessage, currentPlayer }) {
         <div ref={endRef} />
       </div>
 
-      <div className="quick-emojis">
-        {QUICK_EMOJIS.map((emoji) => (
+      <div className="quick-phrases">
+        {QUICK_PHRASES.map((phrase) => (
           <button
-            key={emoji}
+            key={phrase}
             type="button"
-            className="emoji-btn"
-            onClick={() => onSendMessage(emoji)}
-            title={`Gửi ${emoji}`}
+            className="phrase-btn"
+            onClick={() => onSendMessage(phrase)}
           >
-            {emoji}
+            {phrase}
           </button>
         ))}
       </div>

@@ -40,6 +40,7 @@ public class Room {
 
     private String rematchRequestedBy;
     private String drawRequestedBy;
+    private String undoRequestedBy;
 
     private List<String> spectators = new CopyOnWriteArrayList<>();
     private List<MoveRecord> moveHistory = new ArrayList<>();
@@ -97,6 +98,7 @@ public class Room {
         this.turnDeadlineEpochMs = 0L;
         this.rematchRequestedBy = null;
         this.drawRequestedBy = null;
+        this.undoRequestedBy = null;
         this.moveHistory.clear();
         touch();
     }

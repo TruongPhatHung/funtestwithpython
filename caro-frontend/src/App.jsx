@@ -45,7 +45,7 @@ function RoomRoute({ initialRoom, currentPlayer, onLeave }) {
 
   if (loading) {
     return (
-      <div className="modern-card" style={{ maxWidth: 420, margin: '80px auto', textAlign: 'center' }}>
+      <div className="modern-card reconnect-card">
         Đang kết nối lại phòng <strong>{roomId}</strong>...
       </div>
     );

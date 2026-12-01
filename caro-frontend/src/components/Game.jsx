@@ -26,11 +26,13 @@ import {
   ChevronRight,
   SkipBack,
   SkipForward,
+  Undo2,
 } from 'lucide-react';
 import Board from './Board';
 import ChatBox from './ChatBox';
 import { WS_URL } from '../config';
 import { playSound } from '../utils/sound';
+import './GameArena.css';
 
 export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
   const [room, setRoom] = useState(roomInfo);
@@ -69,7 +71,8 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
   const isMyTurn = !isSpectator && room.currentTurn === mySymbol;
   const activePlayers = [room.playerX, room.playerO, room.playerY].filter(Boolean);
   const activePlayersCount = activePlayers.length;
-  const isGameStarted = (room.moveCount || 0) > 0 || room.board.some((row) => row.some((c) => c !== null));
+  const isGameStarted =
+    (room.moveCount || 0) > 0 || room.board.some((row) => row.some((c) => c !== null));
   const turnLimit = room.turnTimeSeconds || 60;
 
   useEffect(() => {
@@ -93,7 +96,10 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
         if (updated.winner === 'CANCELLED') {
           setTimeLeft(0);
         } else if (updated.turnDeadlineEpochMs > 0) {
-          const remaining = Math.max(0, Math.ceil((updated.turnDeadlineEpochMs - Date.now()) / 1000));
+          const remaining = Math.max(
+            0,
+            Math.ceil((updated.turnDeadlineEpochMs - Date.now()) / 1000)
+          );
           setTimeLeft(remaining);
         } else {
           setTimeLeft(updated.turnTimeSeconds || 60);
@@ -120,7 +126,6 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
     };
   }, [roomInfo.roomId, currentPlayer]);
 
-  // Phát âm thanh khi có nước đi mới hoặc kết thúc trận
   useEffect(() => {
     if ((room.moveCount || 0) > prevMoveCountRef.current && !room.winner) {
       playSound('move', muted);
@@ -139,7 +144,6 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
     prevWinnerRef.current = room.winner;
   }, [room.moveCount, room.winner, mySymbol, muted]);
 
-  // Theo dõi người rời phòng
   useEffect(() => {
     const currentPlayers = [room.playerX, room.playerO, room.playerY].filter(Boolean);
     const prevPlayers = prevPlayersRef.current;
@@ -152,7 +156,6 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
     prevPlayersRef.current = currentPlayers;
   }, [room.playerX, room.playerO, room.playerY]);
 
-  // Đếm ngược lượt đánh
   useEffect(() => {
     if (room.winner || room.isGameOver || !isGameStarted) return;
     const timer = setInterval(() => {
@@ -238,7 +241,7 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
 
   const isCancelled = room.winner === 'CANCELLED';
   const isDraw = room.winner === 'DRAW';
-  const timerPercent = Math.max(0, Math.min(100, (timeLeft / turnLimit) * 100));
+  const timerPercent = Math.max(0, Math.min(100, Math.round((timeLeft / turnLimit) * 100)));
 
   const moveHistory = room.moveHistory || [];
   const isReplaying = Boolean(room.winner) && replayStep !== null && moveHistory.length > 0;
@@ -251,12 +254,10 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
       const m = moveHistory[i];
       displayedBoard[m.row][m.col] = m.symbol;
     }
-    if (replayStep > 0) {
-      const last = moveHistory[replayStep - 1];
-      displayedLastMove = [last.row, last.col];
-    } else {
-      displayedLastMove = null;
-    }
+    displayedLastMove =
+      replayStep > 0
+        ? [moveHistory[replayStep - 1].row, moveHistory[replayStep - 1].col]
+        : null;
   }
 
   const playerSlots = [
@@ -302,8 +303,14 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
         </button>
 
         <div className="arena-badges">
-          <button className="modern-badge copy-badge" onClick={handleCopyRoomId} title="Sao chép mã phòng">
-            <span>Phòng: <strong>{room.roomId}</strong></span>
+          <button
+            className="modern-badge copy-badge"
+            onClick={handleCopyRoomId}
+            title="Sao chép mã phòng"
+          >
+            <span>
+              Phòng: <strong>{room.roomId}</strong>
+            </span>
             {copied ? <Check size={14} className="text-win" /> : <Copy size={14} />}
           </button>
 
@@ -312,7 +319,8 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
           </span>
 
           <span className="modern-badge">
-            <Layers size={15} /> {room.boardSize}x{room.boardSize} • {room.blockTwoEnds ? 'Chặn 2 đầu' : 'Tự do'}
+            <Layers size={15} /> {room.boardSize}x{room.boardSize} •{' '}
+            {room.blockTwoEnds ? 'Chặn 2 đầu' : 'Tự do'}
           </span>
 
           {isSpectator && (
@@ -337,7 +345,7 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
             <div className="result-banner modern-card lose-banner">
               <div className="result-title">
                 <AlertCircle size={26} />
-                <span>TRẬN ĐẤU BỊ HỦY! ({droppedPlayer || 'Đối thủ'} đã rời phòng)</span>
+                <span>TRẬN ĐẤU BỊ HỦY ({droppedPlayer || 'Đối thủ'} đã rời phòng)</span>
               </div>
               <button onClick={handleLeave} className="modern-btn primary-btn">
                 <LogOut size={17} /> Quay Lại Sảnh
@@ -417,46 +425,86 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
               )}
             </div>
           ) : (
-            room.drawRequestedBy &&
-            !isSpectator && (
-              <div className="result-banner modern-card draw-banner">
-                {room.drawRequestedBy === currentPlayer ? (
-                  <span className="pending-note">Bạn đã gửi lời đề nghị hòa. Đang chờ đối thủ...</span>
-                ) : (
-                  <div className="rematch-prompt">
-                    <span>{room.drawRequestedBy} đề nghị hòa ván này:</span>
-                    <button
-                      className="modern-btn success-btn"
-                      onClick={() =>
-                        sendAction('/app/game.draw.accept', {
-                          roomId: room.roomId,
-                          playerName: currentPlayer,
-                        })
-                      }
-                    >
-                      Đồng ý Hòa
-                    </button>
-                    <button
-                      className="modern-btn ghost-btn"
-                      onClick={() =>
-                        sendAction('/app/game.draw.decline', {
-                          roomId: room.roomId,
-                          playerName: currentPlayer,
-                        })
-                      }
-                    >
-                      Từ chối
-                    </button>
-                  </div>
-                )}
-              </div>
-            )
+            <>
+              {room.drawRequestedBy && !isSpectator && (
+                <div className="result-banner modern-card draw-banner">
+                  {room.drawRequestedBy === currentPlayer ? (
+                    <span className="pending-note">
+                      Bạn đã gửi lời đề nghị hòa. Đang chờ đối thủ...
+                    </span>
+                  ) : (
+                    <div className="rematch-prompt">
+                      <span>{room.drawRequestedBy} đề nghị hòa ván này:</span>
+                      <button
+                        className="modern-btn success-btn"
+                        onClick={() =>
+                          sendAction('/app/game.draw.accept', {
+                            roomId: room.roomId,
+                            playerName: currentPlayer,
+                          })
+                        }
+                      >
+                        Đồng ý Hòa
+                      </button>
+                      <button
+                        className="modern-btn ghost-btn"
+                        onClick={() =>
+                          sendAction('/app/game.draw.decline', {
+                            roomId: room.roomId,
+                            playerName: currentPlayer,
+                          })
+                        }
+                      >
+                        Từ chối
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {room.undoRequestedBy && !isSpectator && (
+                <div className="result-banner modern-card draw-banner">
+                  {room.undoRequestedBy === currentPlayer ? (
+                    <span className="pending-note">
+                      Bạn đã xin đi lại nước vừa đánh. Đang chờ đối thủ...
+                    </span>
+                  ) : (
+                    <div className="rematch-prompt">
+                      <span>{room.undoRequestedBy} xin đi lại nước vừa đánh:</span>
+                      <button
+                        className="modern-btn success-btn"
+                        onClick={() =>
+                          sendAction('/app/game.undo.accept', {
+                            roomId: room.roomId,
+                            playerName: currentPlayer,
+                          })
+                        }
+                      >
+                        Đồng ý
+                      </button>
+                      <button
+                        className="modern-btn ghost-btn"
+                        onClick={() =>
+                          sendAction('/app/game.undo.decline', {
+                            roomId: room.roomId,
+                            playerName: currentPlayer,
+                          })
+                        }
+                      >
+                        Từ chối
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           )}
 
           {room.winner && moveHistory.length > 0 && (
             <div className="replay-bar modern-card">
               <span className="replay-label">
-                Xem lại ({replayStep === null ? moveHistory.length : replayStep}/{moveHistory.length} nước)
+                Xem lại ({replayStep === null ? moveHistory.length : replayStep}/
+                {moveHistory.length} nước)
               </span>
               <div className="replay-buttons">
                 <button
@@ -503,14 +551,22 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
             winningLine={isReplaying && replayStep < moveHistory.length ? null : room.winningLine}
             lastMove={displayedLastMove}
             hoverSymbol={!isSpectator && isMyTurn && !room.winner ? mySymbol : ''}
-            disabled={isSpectator || Boolean(room.winner) || !isMyTurn || activePlayersCount < room.maxPlayers}
+            disabled={
+              isSpectator ||
+              Boolean(room.winner) ||
+              !isMyTurn ||
+              activePlayersCount < room.maxPlayers
+            }
           />
         </div>
 
         <aside className="arena-side-col">
           <div className="modern-card players-panel">
             {playerSlots.map((slot) => {
-              const isTurn = !room.winner && room.currentTurn === slot.symbol && activePlayersCount >= room.maxPlayers;
+              const isTurn =
+                !room.winner &&
+                room.currentTurn === slot.symbol &&
+                activePlayersCount >= room.maxPlayers;
               const isMe = slot.name === currentPlayer;
               return (
                 <div key={slot.symbol} className={`player-card ${isTurn ? 'active-turn' : ''}`}>
@@ -543,12 +599,11 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
                   {formatTime(timeLeft)}
                 </strong>
               </div>
-              <div className="timer-bar-bg">
-                <div
-                  className={`timer-bar-fill ${timeLeft <= 15 ? 'danger' : ''}`}
-                  style={{ width: `${isGameStarted && !room.winner ? timerPercent : 100}%` }}
-                />
-              </div>
+              <progress
+                className={`timer-progress ${timeLeft <= 15 ? 'danger' : ''}`}
+                value={isGameStarted && !room.winner ? timerPercent : 100}
+                max="100"
+              />
             </div>
 
             <div className="match-metrics">
@@ -563,7 +618,20 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
             </div>
 
             {!isSpectator && !room.winner && isGameStarted && (
-              <div className="side-actions">
+              <div className="side-actions-3">
+                <button
+                  className="modern-btn secondary-btn"
+                  disabled={Boolean(room.undoRequestedBy) || moveHistory.length === 0}
+                  onClick={() =>
+                    sendAction('/app/game.undo.request', {
+                      roomId: room.roomId,
+                      playerName: currentPlayer,
+                    })
+                  }
+                  title="Xin đi lại nước vừa đánh"
+                >
+                  <Undo2 size={15} /> Đi lại
+                </button>
                 <button
                   className="modern-btn secondary-btn"
                   disabled={Boolean(room.drawRequestedBy)}
@@ -574,7 +642,7 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
                     })
                   }
                 >
-                  <Handshake size={16} /> Cầu Hòa
+                  <Handshake size={15} /> Cầu hòa
                 </button>
                 <button
                   className="modern-btn danger-btn"
@@ -585,7 +653,7 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
                     })
                   }
                 >
-                  <Flag size={16} /> Xin Thua
+                  <Flag size={15} /> Xin thua
                 </button>
               </div>
             )}

@@ -93,6 +93,7 @@ public class GameController {
                 room.setMoveCount(room.getMoveCount() + 1);
                 room.getMoveHistory().add(new Room.MoveRecord(r, c, symbol));
                 room.setDrawRequestedBy(null);
+                room.setUndoRequestedBy(null);
                 room.touch();
 
                 int[][] winningLine = gameLogicService.checkWin(board, r, c, symbol, room.isBlockTwoEnds());
@@ -215,6 +216,66 @@ public class GameController {
             room.touch();
             messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
             broadcastSystemChat(room.getRoomId(), action.getPlayerName() + " đã từ chối cầu hòa.");
+        }
+    }
+
+    @MessageMapping("/game.undo.request")
+    public void requestUndo(@Payload PlayerActionMessage action) {
+        Room room = roomService.getRoom(action.getRoomId());
+        if (room == null) return;
+
+        synchronized (room) {
+            if (room.isGameOver() || room.getMoveHistory().isEmpty()) return;
+            if (resolvePlayerSymbol(room, action.getPlayerName()) == null) return;
+            room.setUndoRequestedBy(action.getPlayerName());
+            room.touch();
+            messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
+            broadcastSystemChat(room.getRoomId(), action.getPlayerName() + " xin đi lại nước vừa đánh.");
+        }
+    }
+
+    @MessageMapping("/game.undo.accept")
+    public void acceptUndo(@Payload PlayerActionMessage action) {
+        Room room = roomService.getRoom(action.getRoomId());
+        if (room == null) return;
+
+        synchronized (room) {
+            if (room.isGameOver() || room.getMoveHistory().isEmpty()) return;
+            if (resolvePlayerSymbol(room, action.getPlayerName()) == null) return;
+
+            int lastIdx = room.getMoveHistory().size() - 1;
+            Room.MoveRecord last = room.getMoveHistory().remove(lastIdx);
+            room.getBoard()[last.getRow()][last.getCol()] = null;
+            room.setMoveCount(Math.max(0, room.getMoveCount() - 1));
+            room.setCurrentTurn(last.getSymbol());
+            room.setUndoRequestedBy(null);
+
+            if (room.getMoveHistory().isEmpty()) {
+                room.setLastMove(null);
+                room.setTurnDeadlineEpochMs(0L);
+                roomTimerService.cancelTimer(room.getRoomId());
+            } else {
+                Room.MoveRecord prev = room.getMoveHistory().get(room.getMoveHistory().size() - 1);
+                room.setLastMove(new int[]{prev.getRow(), prev.getCol()});
+                roomTimerService.scheduleTurnTimeout(room, () -> executeServerTimeout(room.getRoomId()));
+            }
+
+            room.touch();
+            messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
+            broadcastSystemChat(room.getRoomId(), "Đã hoàn tác nước đi gần nhất.");
+        }
+    }
+
+    @MessageMapping("/game.undo.decline")
+    public void declineUndo(@Payload PlayerActionMessage action) {
+        Room room = roomService.getRoom(action.getRoomId());
+        if (room == null) return;
+
+        synchronized (room) {
+            room.setUndoRequestedBy(null);
+            room.touch();
+            messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
+            broadcastSystemChat(room.getRoomId(), action.getPlayerName() + " không đồng ý cho đi lại.");
         }
     }
 

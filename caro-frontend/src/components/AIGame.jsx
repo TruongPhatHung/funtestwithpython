@@ -17,11 +17,13 @@ import {
   ChevronRight,
   SkipBack,
   SkipForward,
+  Lightbulb,
 } from 'lucide-react';
 import Board from './Board';
 import { checkWinLocal, isBoardFullLocal, getAIMove } from '../ai/caroAI';
 import { statsApi } from '../services/api';
 import { playSound } from '../utils/sound';
+import './GameArena.css';
 
 const DIFFICULTY_LABELS = {
   easy: 'Dễ',
@@ -41,6 +43,7 @@ export default function AIGame({ config, playerName, onLeave }) {
   const [winner, setWinner] = useState(null);
   const [winningLine, setWinningLine] = useState(null);
   const [lastMove, setLastMove] = useState(null);
+  const [hintCell, setHintCell] = useState(null);
   const [moveHistory, setMoveHistory] = useState([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -75,6 +78,7 @@ export default function AIGame({ config, playerName, onLeave }) {
 
   const applyMove = useCallback(
     (row, col, symbol) => {
+      setHintCell(null);
       setBoard((prev) => {
         const next = prev.map((r) => [...r]);
         if (next[row][col] !== null) return prev;
@@ -103,7 +107,6 @@ export default function AIGame({ config, playerName, onLeave }) {
     [blockTwoEnds, moveHistory.length, muted, playerSymbol, saveMatch]
   );
 
-  // Đồng hồ trận đấu
   useEffect(() => {
     if (winner) return;
     const timer = setInterval(() => {
@@ -112,7 +115,6 @@ export default function AIGame({ config, playerName, onLeave }) {
     return () => clearInterval(timer);
   }, [winner]);
 
-  // Lượt của AI
   useEffect(() => {
     if (winner || currentTurn !== aiSymbol) return;
 
@@ -134,6 +136,16 @@ export default function AIGame({ config, playerName, onLeave }) {
     applyMove(row, col, playerSymbol);
   };
 
+  const handleHint = () => {
+    if (winner || aiThinking || currentTurn !== playerSymbol) return;
+    const cloned = board.map((r) => [...r]);
+    const suggested = getAIMove(cloned, playerSymbol, aiSymbol, 'hard', blockTwoEnds);
+    if (suggested) {
+      setHintCell(suggested);
+      playSound('notify', muted);
+    }
+  };
+
   const handleUndo = () => {
     if (winner || aiThinking || moveHistory.length < 2) return;
     const trimmed = moveHistory.slice(0, moveHistory.length - 2);
@@ -145,6 +157,7 @@ export default function AIGame({ config, playerName, onLeave }) {
     setBoard(rebuilt);
     setMoveHistory(trimmed);
     setLastMove(last);
+    setHintCell(null);
     setCurrentTurn(playerSymbol);
   };
 
@@ -155,6 +168,7 @@ export default function AIGame({ config, playerName, onLeave }) {
     setWinner(null);
     setWinningLine(null);
     setLastMove(null);
+    setHintCell(null);
     setMoveHistory([]);
     setElapsedSeconds(0);
     setReplayStep(null);
@@ -169,9 +183,10 @@ export default function AIGame({ config, playerName, onLeave }) {
       const m = moveHistory[i];
       displayedBoard[m.row][m.col] = m.symbol;
     }
-    displayedLastMove = replayStep > 0
-      ? [moveHistory[replayStep - 1].row, moveHistory[replayStep - 1].col]
-      : null;
+    displayedLastMove =
+      replayStep > 0
+        ? [moveHistory[replayStep - 1].row, moveHistory[replayStep - 1].col]
+        : null;
   }
 
   const formatTime = (sec) => {
@@ -212,7 +227,11 @@ export default function AIGame({ config, playerName, onLeave }) {
       <div className="arena-layout">
         <div className="arena-board-col">
           {winner && (
-            <div className={`result-banner modern-card ${winner === playerSymbol ? 'win-banner' : winner === 'DRAW' ? 'draw-banner' : 'lose-banner'}`}>
+            <div
+              className={`result-banner modern-card ${
+                winner === playerSymbol ? 'win-banner' : winner === 'DRAW' ? 'draw-banner' : 'lose-banner'
+              }`}
+            >
               <div className="result-title">
                 {winner === playerSymbol ? (
                   <>
@@ -248,14 +267,20 @@ export default function AIGame({ config, playerName, onLeave }) {
                 </button>
                 <button
                   className="modern-btn ghost-btn"
-                  onClick={() => setReplayStep((s) => Math.max(0, (s === null ? moveHistory.length : s) - 1))}
+                  onClick={() =>
+                    setReplayStep((s) => Math.max(0, (s === null ? moveHistory.length : s) - 1))
+                  }
                   title="Nước trước"
                 >
                   <ChevronLeft size={15} />
                 </button>
                 <button
                   className="modern-btn ghost-btn"
-                  onClick={() => setReplayStep((s) => Math.min(moveHistory.length, (s === null ? moveHistory.length : s) + 1))}
+                  onClick={() =>
+                    setReplayStep((s) =>
+                      Math.min(moveHistory.length, (s === null ? moveHistory.length : s) + 1)
+                    )
+                  }
                   title="Nước sau"
                 >
                   <ChevronRight size={15} />
@@ -272,6 +297,7 @@ export default function AIGame({ config, playerName, onLeave }) {
             onSquareClick={handleSquareClick}
             winningLine={isReplaying && replayStep < moveHistory.length ? null : winningLine}
             lastMove={displayedLastMove}
+            hintCell={hintCell}
             hoverSymbol={currentTurn === playerSymbol && !winner ? playerSymbol : ''}
             disabled={Boolean(winner) || aiThinking || currentTurn !== playerSymbol}
           />
@@ -296,7 +322,11 @@ export default function AIGame({ config, playerName, onLeave }) {
               <div className="player-meta">
                 <div className="player-name">Caro Bot ({aiSymbol})</div>
                 <div className="player-status">
-                  {aiThinking ? 'Đang tính nước đi...' : currentTurn === aiSymbol && !winner ? 'Tới lượt Bot' : 'Sẵn sàng'}
+                  {aiThinking
+                    ? 'Đang tính nước đi...'
+                    : currentTurn === aiSymbol && !winner
+                    ? 'Tới lượt Bot'
+                    : 'Sẵn sàng'}
                 </div>
               </div>
             </div>
@@ -307,21 +337,31 @@ export default function AIGame({ config, playerName, onLeave }) {
                 <span className="metric-value">{moveHistory.length}</span>
               </div>
               <div className="metric-box">
-                <span className="metric-label"><Clock size={13} /> Thời gian</span>
+                <span className="metric-label">
+                  <Clock size={13} /> Thời gian
+                </span>
                 <span className="metric-value">{formatTime(elapsedSeconds)}</span>
               </div>
             </div>
 
-            <div className="side-actions">
+            <div className="side-actions-3">
+              <button
+                className="modern-btn secondary-btn"
+                onClick={handleHint}
+                disabled={Boolean(winner) || aiThinking || currentTurn !== playerSymbol}
+                title="Gợi ý nước đi tốt nhất"
+              >
+                <Lightbulb size={16} /> Gợi ý
+              </button>
               <button
                 className="modern-btn secondary-btn"
                 onClick={handleUndo}
                 disabled={Boolean(winner) || aiThinking || moveHistory.length < 2}
               >
-                <Undo2 size={17} /> Đi Lại (Undo)
+                <Undo2 size={16} /> Đi lại
               </button>
               <button className="modern-btn primary-btn" onClick={handleReset}>
-                <RotateCcw size={17} /> Ván Mới
+                <RotateCcw size={16} /> Ván mới
               </button>
             </div>
           </div>

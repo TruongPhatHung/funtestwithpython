@@ -9,11 +9,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.Objects;
+import java.util.*;
 import java.util.stream.Stream;
 
 @Service
 public class GameHistoryService {
+
+    private static final int ELO_K_FACTOR = 32;
 
     @Autowired
     private MatchHistoryRepository matchRepo;
@@ -79,43 +81,52 @@ public class GameHistoryService {
             return;
         }
 
-        if (isDraw) {
-            String finalWinner = winnerName;
-            Stream.of(playerX, playerO, playerY)
-                    .filter(Objects::nonNull)
-                    .filter(name -> !name.isBlank())
-                    .distinct()
-                    .forEach(name -> updatePlayerStats(name, false, true, finalWinner));
-            return;
-        }
-
-        String finalWinnerName = winnerName;
-        Stream.of(playerX, playerO, playerY)
+        List<String> participants = Stream.of(playerX, playerO, playerY)
                 .filter(Objects::nonNull)
-                .filter(name -> !name.isBlank())
+                .map(String::trim)
+                .filter(name -> !name.isEmpty())
                 .distinct()
-                .forEach(name -> updatePlayerStats(name, name.equals(finalWinnerName), false, finalWinnerName));
-    }
+                .toList();
 
-    private void updatePlayerStats(String playerName, boolean isWinner, boolean isDraw, String winnerName) {
-        Player player = playerRepo.findById(playerName).orElseGet(() -> {
-            Player p = new Player();
-            p.setPlayerName(playerName);
-            p.setElo(1000);
-            return p;
-        });
+        if (participants.isEmpty()) return;
 
-        if (isDraw) {
-            player.setDraws(player.getDraws() + 1);
-            player.setElo(player.getElo() + 5);
-        } else if (isWinner) {
-            player.setWins(player.getWins() + 1);
-            player.setElo(player.getElo() + 25);
-        } else {
-            player.setLosses(player.getLosses() + 1);
-            player.setElo(Math.max(100, player.getElo() - 20));
+        Map<String, Player> loadedPlayers = new LinkedHashMap<>();
+        for (String name : participants) {
+            loadedPlayers.put(name, playerRepo.findById(name).orElseGet(() -> {
+                Player p = new Player();
+                p.setPlayerName(name);
+                p.setElo(1000);
+                return p;
+            }));
         }
 
-        playerRepo.save(player);
+        Map<String, Integer> oldElos = new HashMap<>();
+        loadedPlayers.forEach((k, v) -> oldElos.put(k, v.getElo()));
+
+        for (String name : participants) {
+            Player player = loadedPlayers.get(name);
+            double avgOpponentElo = participants.stream()
+                    .filter(other -> !other.equals(name))
+                    .mapToInt(oldElos::get)
+                    .average()
+                    .orElse(oldElos.get(name));
+
+            double actualScore;
+            if (isDraw) {
+                player.setDraws(player.getDraws() + 1);
+                actualScore = 0.5;
+            } else if (name.equals(winnerName)) {
+                player.setWins(player.getWins() + 1);
+                actualScore = 1.0;
+            } else {
+                player.setLosses(player.getLosses() + 1);
+                actualScore = 0.0;
+            }
+
+            double expected = 1.0 / (1.0 + Math.pow(10.0, (avgOpponentElo - oldElos.get(name)) / 400.0));
+            int delta = (int) Math.round(ELO_K_FACTOR * (actualScore - expected));
+            player.setElo(Math.max(100, oldElos.get(name) + delta));
+            playerRepo.save(player);
+        }
     }
 }
