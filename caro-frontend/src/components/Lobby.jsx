@@ -428,6 +428,12 @@ function Lobby({ onRoomJoined, onStartAI }) {
                           </div>
                           <div className="open-room-meta">
                             {r.activePlayers}/{r.maxPlayers} người • {r.boardSize}x{r.boardSize}
+                            {r.spectators > 0 && (
+                              <>
+                                {' • '}
+                                <Eye size={12} /> {r.spectators}
+                              </>
+                            )}
                           </div>
                         </div>
                         <div className="open-room-actions">

@@ -58,7 +58,12 @@ function RoomRoute({ initialRoom, currentPlayer, onLeave }) {
   return (
     <Game
       roomInfo={roomData}
-      currentPlayer={currentPlayer || localStorage.getItem('caro_player_name') || 'Khách'}
+      currentPlayer={
+        currentPlayer ||
+        sessionStorage.getItem('caro_active_player') ||
+        localStorage.getItem('caro_player_name') ||
+        'Khách'
+      }
       onLeaveRoom={onLeave}
     />
   );
@@ -83,7 +88,10 @@ function AppContent() {
     }
   });
   const [currentPlayer, setCurrentPlayer] = useState(
-    () => localStorage.getItem('caro_player_name') || ''
+    () =>
+      sessionStorage.getItem('caro_active_player') ||
+      localStorage.getItem('caro_player_name') ||
+      ''
   );
 
   const handleRoomJoined = (roomData, playerName) => {
@@ -91,6 +99,7 @@ function AppContent() {
     sessionStorage.removeItem('caro_ai_config');
     setRoomInfo(roomData);
     setCurrentPlayer(playerName);
+    sessionStorage.setItem('caro_active_player', playerName);
     sessionStorage.setItem('caro_active_room', JSON.stringify(roomData));
     navigate(`/room/${roomData.roomId}`);
   };
@@ -100,6 +109,7 @@ function AppContent() {
     sessionStorage.removeItem('caro_active_room');
     setAiConfig(config);
     setCurrentPlayer(playerName);
+    sessionStorage.setItem('caro_active_player', playerName);
     sessionStorage.setItem('caro_ai_config', JSON.stringify(config));
     navigate('/ai');
   };
@@ -109,6 +119,7 @@ function AppContent() {
     setAiConfig(null);
     sessionStorage.removeItem('caro_active_room');
     sessionStorage.removeItem('caro_ai_config');
+    sessionStorage.removeItem('caro_active_player');
     navigate('/');
   };
 

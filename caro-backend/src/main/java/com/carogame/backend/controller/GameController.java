@@ -104,13 +104,13 @@ public class GameController {
                     room.setWinningLine(winningLine);
                     room.setTurnDeadlineEpochMs(0L);
                     roomTimerService.cancelTimer(room.getRoomId());
-                    gameHistoryService.saveRoomResult(room, symbol);
+                    saveResultSafely(room, symbol);
                 } else if (gameLogicService.isBoardFull(board)) {
                     room.setGameOver(true);
                     room.setWinner("DRAW");
                     room.setTurnDeadlineEpochMs(0L);
                     roomTimerService.cancelTimer(room.getRoomId());
-                    gameHistoryService.saveRoomResult(room, "DRAW");
+                    saveResultSafely(room, "DRAW");
                 } else {
                     room.setCurrentTurn(nextTurn(room, symbol));
                     roomTimerService.scheduleTurnTimeout(room, () -> executeServerTimeout(room.getRoomId()));
@@ -198,9 +198,10 @@ public class GameController {
             room.setGameOver(true);
             room.setWinner("DRAW");
             room.setDrawRequestedBy(null);
+            room.setUndoRequestedBy(null);
             room.setTurnDeadlineEpochMs(0L);
             roomTimerService.cancelTimer(room.getRoomId());
-            gameHistoryService.saveRoomResult(room, "DRAW");
+            saveResultSafely(room, "DRAW");
             messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
             broadcastSystemChat(room.getRoomId(), "Hai bên đồng ý hòa!");
         }
@@ -292,9 +293,11 @@ public class GameController {
             String winner = nextTurn(room, symbol);
             room.setGameOver(true);
             room.setWinner(winner);
+            room.setDrawRequestedBy(null);
+            room.setUndoRequestedBy(null);
             room.setTurnDeadlineEpochMs(0L);
             roomTimerService.cancelTimer(room.getRoomId());
-            gameHistoryService.saveRoomResult(room, winner);
+            saveResultSafely(room, winner);
             messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
             broadcastSystemChat(room.getRoomId(), action.getPlayerName() + " đã xin thua!");
         }
@@ -327,7 +330,7 @@ public class GameController {
                 room.setWinner(winner);
                 room.setTurnDeadlineEpochMs(0L);
                 roomTimerService.cancelTimer(room.getRoomId());
-                gameHistoryService.saveRoomResult(room, winner);
+                saveResultSafely(room, winner);
                 messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
                 broadcastSystemChat(room.getRoomId(), "Hết giờ lượt của quân " + timedOutSymbol + "!");
             }
@@ -358,6 +361,14 @@ public class GameController {
         if (updated != null) {
             messagingTemplate.convertAndSend("/topic/room/" + cleanRoomId, updated);
             broadcastSystemChat(cleanRoomId, leave.getPlayerName() + " đã rời phòng.");
+        }
+    }
+
+    private void saveResultSafely(Room room, String winnerSymbol) {
+        try {
+            gameHistoryService.saveRoomResult(room, winnerSymbol);
+        } catch (Exception e) {
+            System.err.println("Lỗi lưu lịch sử trận đấu: " + e.getMessage());
         }
     }
 

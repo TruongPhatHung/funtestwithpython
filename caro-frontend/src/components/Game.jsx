@@ -76,11 +76,22 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
   const turnLimit = room.turnTimeSeconds || 60;
 
   useEffect(() => {
+    let cancelled = false;
     const socket = new SockJS(WS_URL);
     const client = Stomp.over(socket);
     client.debug = () => {};
 
     client.connect({}, () => {
+      if (cancelled) {
+        try {
+          client.disconnect();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      stompClientRef.current = client;
       client.send(
         '/app/game.register',
         {},
@@ -88,6 +99,7 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
       );
 
       client.subscribe(`/topic/room/${roomInfo.roomId}`, (message) => {
+        if (cancelled) return;
         const updated = JSON.parse(message.body);
         setRoom(updated);
         if (!updated.winner) {
@@ -107,21 +119,25 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
       });
 
       client.subscribe(`/topic/room/${roomInfo.roomId}/system`, (message) => {
-        showToast(message.body, 'info');
+        if (!cancelled) showToast(message.body, 'info');
       });
 
       client.subscribe(`/topic/room/${roomInfo.roomId}/chat`, (message) => {
+        if (cancelled) return;
         const chatMsg = JSON.parse(message.body);
         setChatMessages((prev) => [...prev, chatMsg]);
       });
     });
 
-    stompClientRef.current = client;
-
     return () => {
+      cancelled = true;
       stompClientRef.current = null;
       if (client && client.connected) {
-        client.disconnect();
+        try {
+          client.disconnect();
+        } catch {
+          // ignore
+        }
       }
     };
   }, [roomInfo.roomId, currentPlayer]);
@@ -176,7 +192,10 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
   const sendAction = (destination, payload) => {
     if (stompClientRef.current && stompClientRef.current.connected) {
       stompClientRef.current.send(destination, {}, JSON.stringify(payload));
+      return true;
     }
+    showToast('Chưa kết nối được máy chủ WebSocket, vui lòng thử lại!', 'error');
+    return false;
   };
 
   const handleSquareClick = (row, col) => {
@@ -323,9 +342,10 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
             {room.blockTwoEnds ? 'Chặn 2 đầu' : 'Tự do'}
           </span>
 
-          {isSpectator && (
-            <span className="modern-badge spectator-badge">
-              <Eye size={15} /> Khán giả
+          {(isSpectator || (room.spectators?.length || 0) > 0) && (
+            <span className="modern-badge spectator-badge" title="Số khán giả đang xem">
+              <Eye size={15} /> {room.spectators?.length || 0}{' '}
+              {isSpectator ? 'Khán giả (Bạn)' : 'Khán giả'}
             </span>
           )}
         </div>
@@ -612,7 +632,9 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
                 <span className="metric-value">{room.moveCount || 0}</span>
               </div>
               <div className="metric-box">
-                <span className="metric-label">Khán giả</span>
+                <span className="metric-label">
+                  <Eye size={13} /> Khán giả
+                </span>
                 <span className="metric-value">{room.spectators?.length || 0}</span>
               </div>
             </div>
